@@ -5,10 +5,12 @@ import at.hannibal2.skyhanni.api.event.HandleEvent
 import at.hannibal2.skyhanni.data.IslandType
 import at.hannibal2.skyhanni.data.ProfileStorageData
 import at.hannibal2.skyhanni.events.InventoryUpdatedEvent
+import at.hannibal2.skyhanni.events.chat.SkyHanniChatEvent
 import at.hannibal2.skyhanni.skyhannimodule.SkyHanniModule
 import at.hannibal2.skyhanni.utils.ChatUtils
 import at.hannibal2.skyhanni.utils.ItemUtils.getLoreComponent
 import at.hannibal2.skyhanni.utils.RegexUtils.firstMatcher
+import at.hannibal2.skyhanni.utils.RegexUtils.matches
 import at.hannibal2.skyhanni.utils.RenderUtils.renderRenderable
 import at.hannibal2.skyhanni.utils.SimpleTimeMark
 import at.hannibal2.skyhanni.utils.SimpleTimeMark.Companion.fromNow
@@ -23,6 +25,7 @@ import at.hannibal2.skyhanni.utils.renderables.Renderable
 import at.hannibal2.skyhanni.utils.renderables.primitives.text
 import at.hannibal2.skyhanni.utils.repopatterns.RepoPattern
 import net.minecraft.ChatFormatting
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
 @SkyHanniModule
@@ -44,8 +47,27 @@ object GrowthCycle {
         "Next Stage: (?<time>(?:\\d\\d?[hms] ?)+)",
     )
 
+    /**
+     * REGEX-TEST: §6§lTIME WARP! §r§aYou have successfully warped time for your Greenhouse!
+     */
+    private val timeWarpPattern by patternGroup.pattern(
+        "chat.timewarp",
+        "§6§lTIME WARP! §r§aYou have successfully warped time for your Greenhouse!",
+    )
+
     private var display: Renderable? = null
     private var hasNotified = true
+
+    @HandleEvent
+    private fun onChat(event: SkyHanniChatEvent.Allow) {
+        if (!timeWarpPattern.matches(event.message)) return
+        val storage = storage ?: return
+        val nextCycle = storage.nextCycle.takeIfInitialized() ?: return
+        // Only re-arm the ready alert if the stage wasn't already ready before the warp
+        if (nextCycle.isInFuture()) hasNotified = false
+        storage.nextCycle = nextCycle - 1.hours
+        updateDisplay()
+    }
 
     @HandleEvent(onlyOnIsland = IslandType.GARDEN)
     fun onInventoryUpdated(event: InventoryUpdatedEvent) {
